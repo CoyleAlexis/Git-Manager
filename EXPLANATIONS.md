@@ -70,7 +70,7 @@ A window where you manage your Git accounts. Each account is just a name and an 
 | `src/GitManager.Core/AppInfo.cs` | Deleted (it was only a placeholder). |
 
 ### How it works
-- **Where the data lives:** `%LOCALAPPDATA%\GitManager\accounts.json` (that is `C:\Users\Alexis\AppData\Local\GitManager\`). It is in the user profile, not in the repo, so your emails never get committed.
+- **Where the data lives:** `%LOCALAPPDATA%\GitManager\accounts.json` (for example `C:\Users\<you>\AppData\Local\GitManager\`). It is in the user profile, not in the repo, so your emails never get committed.
 - **Why it lives in Core and not in the window:** the hook (step 4) must read the same list, and it can't use the WPF window's code.
 - **Validation:** the name can't be empty and the email must contain `@`. Spaces around the text are trimmed. An error shows in a message box.
 - **Broken file:** if `accounts.json` can't be parsed, the store refuses to start and says so. It does not quietly start empty, because the next save would overwrite your data.
@@ -104,7 +104,7 @@ A small class that reads and sets a repo's Git identity by running the real `git
 ### What each method does
 - **`FindRepoRoot(folder)`**: runs `git rev-parse --show-toplevel`. Given any folder inside a repo, it returns the repo's top folder. It returns `null` if the folder isn't in a repo. The hook will use this so that committing from a subfolder still finds the right repo.
 - **`GetLocalIdentity(repo)`**: runs `git config --local --get user.name` (and the same for email). It reads only the repo's own `.git/config`. This answers "has this repo been given an identity?"
-- **`GetEffectiveIdentity(repo)`**: the same without `--local`. Git looks through local, then global, then system, and gives what a commit would really use. Right now that is your global `CoyleAlexis / 2492129@cegepmontpetit.ca`.
+- **`GetEffectiveIdentity(repo)`**: the same without `--local`. Git looks through local, then global, then system, and gives what a commit would really use. For example, your global identity.
 - **`SetLocalIdentity(repo, name, email)`**: runs `git config --local user.name ...` and the same for email. **It is local only**, written to that repo's `.git/config`. The word `--local` is in every write, so global settings can't be changed by accident.
 
 ### Why it works this way
@@ -178,7 +178,7 @@ dotnet run --project src/GitManager.App
 Then make a throwaway repo and run the hook inside it:
 ```powershell
 mkdir $env:TEMP\hooktry; cd $env:TEMP\hooktry; git init
-& "C:\Users\Alexis\Desktop\Git-Manager\src\GitManager.Hook\bin\Debug\net10.0-windows\GitManager.Hook.exe"
+& "<path-to-your-clone>\src\GitManager.Hook\bin\Debug\net10.0-windows\GitManager.Hook.exe"
 echo "exit code: $LASTEXITCODE"
 git config --local user.email      # shows the account you picked
 ```
@@ -229,7 +229,7 @@ So the memory uses the **sign-in session start time**. A full restart, a shutdow
 Use a throwaway repo and the hook, as in step 4:
 ```powershell
 mkdir $env:TEMP\hooktry2; cd $env:TEMP\hooktry2; git init
-$hook = "C:\Users\Alexis\Desktop\Git-Manager\src\GitManager.Hook\bin\Debug\net10.0-windows\GitManager.Hook.exe"
+$hook = "<path-to-your-clone>\src\GitManager.Hook\bin\Debug\net10.0-windows\GitManager.Hook.exe"
 & $hook; echo "exit: $LASTEXITCODE"     # window appears: pick an account (exit 1)
 & $hook; echo "exit: $LASTEXITCODE"     # silent this time: exit 0
 ```
@@ -571,4 +571,61 @@ Through real `git merge`, `git pull` and `git commit`, with a fake global config
 
 ### Updating an installed hook
 The installed copy of the scripts (step 7) is a snapshot. **Your real Git config doesn't have the hook installed right now**, so there is nothing to update. When you install it, you get this version. After a later change to the scripts, click **Uninstall** and then **Install** in the app to refresh them.
+
+
+
+## Step 12: Distribution (Release package, README, going public)
+
+### What was added
+A one-command **Release package** (a folder and a zip you can run on another PC), a real **README**, and a check of what would become public if you make the repo public.
+
+### Files
+| File | What it does |
+|---|---|
+| `scripts/publish.ps1` | Builds the Release package into `artifacts\GitManager-<version>-<runtime>\` plus a `.zip` with the same name. `-Runtime win-arm64` (default, this laptop) or `-Runtime win-x64` (most other PCs). |
+| `Directory.Build.props` | One place for the version number (`0.1.0`) and the product name. Every project in the solution picks it up. |
+| `README.md` | What the app is, how it works, what it does not do, requirements, install, and how to build. It is also copied into the package. |
+| `src/GitManager.App/GitManager.App.csproj` | `Private="false"` on the reference to the hook project, so the hook program isn't also dropped next to the app (see below). |
+| `src/GitManager.Core/GlobalGitConfig.cs`, `EXPLANATIONS.md` | Personal details replaced with placeholders (see "Going public"). |
+
+### What the package contains
+```
+GitManager.App.exe  (+ 4 small files)    the app
+hook\GitManager.Hook.exe (+ 4 files)     the program Git runs; the Install button copies it to your data folder
+README.md
+```
+11 files, about 1 MB, about 300 KB zipped. The .NET runtime is **not** bundled. The PC that runs it needs the **.NET 10 Desktop Runtime** (the ARM64 one for an ARM64 package, the x64 one for an x64 package). That keeps the download tiny. A self-contained package (runtime included) would be far bigger (I did not build one to measure it; a bundled WPF runtime is normally well over 100 MB) and would need two copies of the runtime, one for the app and one for the hook.
+
+### Decisions, checked with measurements
+- **Build in Release.** The hook runs on every commit, and this matters. Quiet-path startup (median of 12 runs): **Debug build about 190 ms, Release about 80 ms.** Everything I measured earlier was the Debug build. Whatever Install copies is what Git runs, so **install from the Release package** (or a Release build) to get the faster one. Installing from a Visual Studio debug run installs the Debug hook.
+- **ReadyToRun: not used.** I tried pre-compiling the hook (`PublishReadyToRun`): 79 ms against 81 ms for plain Release. No real gain, and it needs an extra download, so it's not worth the complexity.
+- **No installer, just a zip.** Unzip anywhere, run the app, click Install. The hook doesn't run from where you unzipped it. Install copies it to `%LOCALAPPDATA%\GitManager\bin`, so you can move or delete the folder afterwards.
+- **Cleaning the package:** `DebugType=none` leaves out the `.pdb` debug files. A first publish also dropped a broken, useless `GitManager.Hook.exe` next to the app, because the app project references the hook project. `Private="false"` stops that.
+
+### How to test
+```powershell
+.\scripts\publish.ps1
+```
+1. It prints the folder and zip it made, under `artifacts\` (that folder is ignored by Git).
+2. Copy the folder somewhere else (for example your Desktop) and run `GitManager.App.exe` from there. Add accounts, click **Install**, then commit in a throwaway repo (or any repo): the picker appears, as before. Click **Uninstall** when you are done testing, if you don't want it active.
+3. Optional: `.\scripts\publish.ps1 -Runtime win-x64` builds the x64 package. You can't run it on this laptop.
+
+### What I tested myself
+- The Debug build still works, and still puts a `hook` folder next to the app.
+- **The package, unzipped to a different folder, run from there** with a fake global config and a throwaway data folder: the app starts, Install asks first and does nothing on No, Install on Yes sets the (fake) global `core.hooksPath`, a **real `git commit` through the installed copy** shows the picker, stops, and the retry works with the right author. The hook ran from `%LOCALAPPDATA%`-style data folder, not the unzipped folder. Uninstall restores the config and keeps the accounts. Your real `.gitconfig` was byte-identical afterwards.
+- The status line and the button text update correctly after Install and Uninstall, over two rounds, using the published app.
+- The x64 package builds, and its `.exe` really is an x64 program (the ARM64 one is ARM64). I did not run it.
+- My first run of that app test had two failing status checks, and a later run had one. Each time the config change had worked and only my script's dialog handling had lost keyboard focus. A separate run with proper waiting passed every check in both rounds, so I'm confident it's my test and not the app.
+
+### Going public: what I found
+I checked what would become public. **I did not make anything public, and I did not change any history.** The GitHub repo is private right now (an unauthenticated request gets a 404).
+- **Current files:** one line of `EXPLANATIONS.md` contained your **school email address, which has what looks like a student number in it**, and a few lines had `C:\Users\Alexis\...` paths. I replaced them with generic placeholders. No tokens, passwords or other secrets are anywhere in the files.
+- **The git history is not clean.** The school email is in an earlier commit (step 3, already pushed). Changing a file today doesn't remove it from history, and anyone who clones a public repo can read it.
+- **No license yet.** Without one, others have no permission to use or copy the code. I did not pick one for you.
+- **Commit author:** every commit shows `CoyleAlexis <your Gmail address>`. That is normal, and it becomes public with the repo. GitHub can hide it behind a `...@users.noreply.github.com` address if you prefer.
+
+### Known limits
+- Tested only on Windows 11 ARM64.
+- **Updating means Uninstall, then Install** (the installed copy of the program and scripts is a snapshot). A one-click Update button could come later.
+- Nothing is signed, so Windows SmartScreen may warn when someone downloads and runs the zip.
 

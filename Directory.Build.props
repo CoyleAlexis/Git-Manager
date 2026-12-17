@@ -1,0 +1,7 @@
+﻿<Project>
+  <!-- Settings shared by every project in the solution. -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Product>Git Manager</Product>
+  </PropertyGroup>
+</Project>

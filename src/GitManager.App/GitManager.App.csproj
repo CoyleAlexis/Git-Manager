@@ -8,7 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="..\GitManager.Core\GitManager.Core.csproj" />
     <!-- Build the hook program too. ReferenceOutputAssembly=false: we only want it built, not linked in. -->
-    <ProjectReference Include="..\GitManager.Hook\GitManager.Hook.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\GitManager.Hook\GitManager.Hook.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -42,6 +42,7 @@
   </Target>
 
 </Project>
+
 
 
 

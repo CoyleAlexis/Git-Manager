@@ -39,10 +39,11 @@ public static class GlobalGitConfig
     {
         var result = GitConfig.RunGit(WorkDir, "config", "--global", "--list", "--show-origin");
         if (result.ExitCode != 0 || result.Output.Length == 0) return null;
-        // First line looks like:  file:C:/Users/Alexis/.gitconfig<TAB>user.name=Alexis
+        // First line looks like:  file:C:/Users/you/.gitconfig<TAB>user.name=Your Name
         string origin = result.Output.Split('\n')[0].Split('\t')[0].Trim();
         if (!origin.StartsWith("file:")) return null;
         string path = origin["file:".Length..].Trim('"');
         return File.Exists(path) ? path : null;
     }
 }
+
