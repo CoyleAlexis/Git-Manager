@@ -6,4 +6,10 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- The hook script template lives in /hooks. Building it into the program keeps a single copy. -->
+    <EmbeddedResource Include="..\..\hooks\hook.sh" LogicalName="hook.sh" />
+  </ItemGroup>
+
 </Project>
+

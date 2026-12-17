@@ -59,10 +59,10 @@ public static class GitConfig
             throw new InvalidOperationException($"Could not set {key}: {result.Error}");
     }
 
-    private record GitResult(int ExitCode, string Output, string Error);
+    internal record GitResult(int ExitCode, string Output, string Error);
 
     /// <summary>Runs "git" with the given arguments, starting in <paramref name="workingDirectory"/>.</summary>
-    private static GitResult RunGit(string workingDirectory, params string[] args)
+    internal static GitResult RunGit(string workingDirectory, params string[] args)
     {
         var info = new ProcessStartInfo("git")
         {
@@ -92,4 +92,5 @@ public static class GitConfig
         }
     }
 }
+
 

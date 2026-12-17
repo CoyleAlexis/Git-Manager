@@ -10,6 +10,9 @@ public partial class MainWindow : Window
     private readonly AccountStore _store;
     private readonly AppSettings _settings = new();
 
+    // The hook program is copied next to the app (in a "hook" folder) when the app is built.
+    private readonly HookInstaller _installer = new(Path.Combine(AppContext.BaseDirectory, "hook"));
+
     /// <summary>One line of the list: the account, plus whether it is the default one.</summary>
     private record AccountRow(Account Account, bool IsDefault);
 
@@ -27,6 +30,7 @@ public partial class MainWindow : Window
             throw;
         }
         RefreshList();
+        RefreshInstallStatus();
     }
 
     private Account? Selected => (AccountList.SelectedItem as AccountRow)?.Account;
@@ -77,6 +81,66 @@ public partial class MainWindow : Window
     private void DefaultButton_Click(object sender, RoutedEventArgs e) =>
         Run(() => _settings.SetDefault(Selected!.Id));
 
+    /// <summary>Shows whether the global hook is installed, and what the button will do.</summary>
+    private void RefreshInstallStatus()
+    {
+        try
+        {
+            var status = _installer.GetStatus();
+            switch (status.State)
+            {
+                case InstallState.Installed:
+                    InstallStatusText.Text = "Installed. Git asks which account to use when you commit.";
+                    InstallButton.Content = "Uninstall";
+                    InstallButton.IsEnabled = true;
+                    break;
+                case InstallState.OtherHooksPath:
+                    InstallStatusText.Text = $"Not installed. Your global core.hooksPath is already set to \"{status.CurrentHooksPath}\", so I left it alone.";
+                    InstallButton.Content = "Install";
+                    InstallButton.IsEnabled = false;
+                    break;
+                default:
+                    InstallStatusText.Text = "Not installed. Git won't ask which account to use.";
+                    InstallButton.Content = "Install";
+                    InstallButton.IsEnabled = true;
+                    break;
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            InstallStatusText.Text = ex.Message;
+            InstallButton.IsEnabled = false;
+        }
+    }
+
+    private void InstallButton_Click(object sender, RoutedEventArgs e)
+    {
+        bool installing = _installer.GetStatus().State != InstallState.Installed;
+        string question = installing
+            ? "This changes your GLOBAL Git config (the .gitconfig in your user folder):\n\n" +
+              $"    core.hooksPath = {_installer.HooksDir.Replace('\\', '/')}\n\n" +
+              "It affects every repo on this laptop. A backup of your config is saved first, " +
+              "and Uninstall undoes it.\n\nInstall?"
+            : "This removes core.hooksPath from your global Git config and deletes Git Manager's hook files. " +
+              "Your accounts are kept. A backup of your config is saved first.\n\nUninstall?";
+
+        if (MessageBox.Show(question, "Git Manager", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            string? backup = installing ? _installer.Install() : _installer.Uninstall();
+            string done = installing ? "Installed." : "Uninstalled.";
+            if (backup != null) done += $"\n\nYour previous config was backed up to:\n{backup}";
+            MessageBox.Show(done, "Git Manager", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(ex.Message, "Git Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        RefreshInstallStatus();
+    }
+
     private void ClearButton_Click(object sender, RoutedEventArgs e) => ClearForm();
 
     private void ClearForm()
@@ -100,5 +164,6 @@ public partial class MainWindow : Window
         RefreshList();
     }
 }
+
 
 

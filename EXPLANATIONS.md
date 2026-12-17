@@ -333,3 +333,55 @@ In throwaway repos, through real `git commit`, with a fake global config that re
 - **`git commit --no-verify`** skips the picker.
 - **Only commits made from this machine's Git.** A different Git client that doesn't run hooks won't ask.
 - Messages from the hook show only in a terminal. In a GUI client they appear wherever that client shows hook output.
+
+## Step 7: Global install and uninstall
+
+### What was added
+An **Install / Uninstall** button at the bottom of the app window. Install makes Git Manager work in **every** repo on this laptop by setting one line in your global Git config. Uninstall removes it. **This is the only part of the project that changes your global Git config**, and it only does so when you click the button and answer Yes.
+
+### Files
+| File | What it does |
+|---|---|
+| `src/GitManager.Core/GlobalGitConfig.cs` | The only code that reads or writes your *global* config (`git config --global ...`). `GitConfig` (from step 3) only touches one repo, so the two are kept apart on purpose. It is easy to see which code can affect every repo. |
+| `src/GitManager.Core/HookInstaller.cs` | Does the install, the uninstall, and the status check. |
+| `src/GitManager.Core/GitManager.Core.csproj` | Builds `hooks/hook.sh` into the program, so there is one copy of the script. |
+| `src/GitManager.App/MainWindow.xaml` and `.xaml.cs` | The status line, the button, and the confirmation messages. |
+| `src/GitManager.App/GitManager.App.csproj` | After building, copies the hook program into a `hook` folder next to the app, for the installer to pick up. It also builds the Hook project whenever you build the app. |
+| `src/GitManager.Core/GitConfig.cs` | `RunGit` became `internal` so `GlobalGitConfig` can reuse it. Nothing else changed. |
+
+### What Install does, in this order
+1. **Copies the hook program** to `%LOCALAPPDATA%\GitManager\bin`. The hook then keeps working if you rebuild, move or delete the project folder. Click Install again to update it after a new build.
+2. **Writes the 21 hook scripts** to `%LOCALAPPDATA%\GitManager\hooks`, with the path to that copy filled in.
+3. **Backs up your global `.gitconfig`** to `%LOCALAPPDATA%\GitManager\backups\gitconfig-<date-time>.bak`.
+4. **Sets `core.hooksPath`** in your global config to the hooks folder. This comes last, so if anything fails earlier, your config never points at a folder that doesn't exist.
+
+**Uninstall** does the reverse: backs up the config, runs `git config --global --unset core.hooksPath`, and deletes the `hooks` and `bin` folders. **Your accounts, default account and session memory are never deleted.**
+
+### Safety rules built in
+- **Nothing happens without a Yes.** The confirmation says what will change: the exact line, that it affects every repo, that a backup is saved, and that Uninstall undoes it.
+- **It never overrides someone else's `core.hooksPath`.** If your global `core.hooksPath` already points somewhere else, Install refuses, the button is disabled and the status line explains why. Uninstall also leaves it alone. (Yours is not set today.) Forwarding to a previous global hooks folder would be extra complexity, and it doesn't apply to you.
+- **Your other settings are kept.** Only the one key is added or removed. `user.name` and `user.email` are not touched.
+- **A broken or missing program can't lock you out**: the hook script fails open (step 6).
+- If a picker is open while you click Uninstall, the folders may not delete. Uninstall ignores that, and the config line is already gone.
+
+### How to test
+```powershell
+dotnet build
+dotnet run --project src/GitManager.App
+```
+1. The bottom of the window says **"Not installed"**. Click **Install** and answer **No**. Nothing should change (`git config --global core.hooksPath` prints nothing).
+2. Click **Install** again and answer **Yes**. You get a message with the path of the backup. The status says "Installed" and the button now reads "Uninstall".
+3. Check: `git config --global --list --show-origin` shows a new `core.hooksPath` line and your `user.*` lines still there. Look at the backup file in `%LOCALAPPDATA%\GitManager\backups\`.
+4. Make a **new repo anywhere**, or use a real one, and commit. The picker appears, the commit stops, and the retry goes through as the account you picked. (If that repo was your last remembered project, it stays quiet.)
+5. Click **Uninstall**, then Yes. `git config --global core.hooksPath` prints nothing again, and commits are no longer asked about.
+6. Install again if you want Git Manager active.
+
+### What I tested myself
+**Not on your real Git config.** Every test used a fake global config file (`GIT_CONFIG_GLOBAL`) and a throwaway data folder. After all of it, your real `~/.gitconfig` was byte-for-byte identical and your real `core.hooksPath` was still unset.
+- **Installer logic:** status before and after, the hooks path set to the right folder, other settings kept, the backup is identical to the config before install, 21 scripts written (LF endings, no BOM, path filled in), a second install updates in place, uninstall removes everything and restores the config, and uninstalling when nothing is installed does nothing. Another `core.hooksPath` is refused for install and left alone by uninstall, a missing program gives a clear error and leaves the config untouched, and a machine with no `.gitconfig` yet works.
+- **Through the real app window**, clicking and answering the dialogs: the status line, a "No" that changes nothing, a "Yes" that installs, and a **real `git commit` using the installed copy of the hook** (picker, stop, retry, correct author). Then Uninstall, which removes the hook files while keeping accounts, and a commit afterwards that is no longer asked about.
+- I did **not** run Install on your real config. That is yours to do.
+
+### Notes
+- `scripts/make-hooks.ps1` still exists for step 6's by-hand test. It keeps its own copy of the 21 hook names, with a comment in both places saying to keep them in sync.
+- The installed hook program is the **Debug** build, and it needs the .NET runtime that is already on your laptop. Release builds, a self-contained publish, and starting faster come under distribution, which you said to decide later.

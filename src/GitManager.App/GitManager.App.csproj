@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\GitManager.Core\GitManager.Core.csproj" />
+    <!-- Build the hook program too. ReferenceOutputAssembly=false: we only want it built, not linked in. -->
+    <ProjectReference Include="..\GitManager.Hook\GitManager.Hook.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -12,4 +14,16 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
 
+  <!-- After building, put a copy of the hook program in a "hook" folder next to the app.
+       The Install button copies it from there to your data folder. -->
+  <Target Name="CopyHookProgram" AfterTargets="Build">
+    <ItemGroup>
+      <HookFiles Include="..\GitManager.Hook\bin\$(Configuration)\$(TargetFramework)\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(HookFiles)"
+          DestinationFiles="@(HookFiles->'$(OutDir)hook\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>
+
