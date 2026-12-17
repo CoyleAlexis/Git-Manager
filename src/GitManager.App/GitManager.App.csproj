@@ -11,12 +11,21 @@
     <ProjectReference Include="..\GitManager.Hook\GitManager.Hook.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Windows Forms and WPF both define MessageBox, Application, Button... Not importing Forms by default
+         avoids "ambiguous name" errors. TrayIcon.cs refers to it explicitly instead. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- Windows Forms is only here for NotifyIcon (the tray icon). WPF has no tray icon of its own. -->
+    <UseWindowsForms>true</UseWindowsForms>
     <!-- The icon of the .exe file itself (what you see in File Explorer and the taskbar). -->
     <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
   </PropertyGroup>
@@ -33,5 +42,6 @@
   </Target>
 
 </Project>
+
 
 

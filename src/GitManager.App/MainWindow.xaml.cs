@@ -1,4 +1,5 @@
-﻿using System.IO;
+﻿using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using GitManager.Core;
@@ -9,6 +10,8 @@ public partial class MainWindow : Window
 {
     private readonly AccountStore _store;
     private readonly AppSettings _settings = new();
+    private readonly TrayIcon _tray;
+    private bool _exiting; // false = closing the window only hides it; true = really quit
 
     // The hook program is copied next to the app (in a "hook" folder) when the app is built.
     private readonly HookInstaller _installer = new(Path.Combine(AppContext.BaseDirectory, "hook"));
@@ -19,6 +22,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _tray = new TrayIcon(ShowFromTray, ExitApp);
+        // If Windows is shutting down or you are signing out, never block it by refusing to close.
+        Application.Current.SessionEnding += (_, _) => _exiting = true;
         try
         {
             _store = new AccountStore();
@@ -31,6 +37,39 @@ public partial class MainWindow : Window
         }
         RefreshList();
         RefreshInstallStatus();
+    }
+
+    /// <summary>Brings the window back from the tray (or to the front if it is already showing).</summary>
+    public void ShowFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        // Windows won't always let a background app take focus. Flipping Topmost makes it come to the front.
+        Topmost = true;
+        Topmost = false;
+    }
+
+    private void ExitApp()
+    {
+        _exiting = true;
+        Application.Current.Shutdown();
+    }
+
+    // The X button hides the window to the tray. Only "Exit" in the tray menu really quits.
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (_exiting)
+        {
+            _tray.Dispose();
+        }
+        else
+        {
+            e.Cancel = true;
+            Hide();
+            _tray.NotifyHidden();
+        }
+        base.OnClosing(e);
     }
 
     private Account? Selected => (AccountList.SelectedItem as AccountRow)?.Account;
@@ -91,16 +130,19 @@ public partial class MainWindow : Window
             {
                 case InstallState.Installed:
                     InstallStatusText.Text = "Installed. Git asks which account to use when you commit.";
+                    _tray.SetStatus("Global hook: installed");
                     InstallButton.Content = "Uninstall";
                     InstallButton.IsEnabled = true;
                     break;
                 case InstallState.OtherHooksPath:
+                    _tray.SetStatus("Global hook: not installed");
                     InstallStatusText.Text = $"Not installed. Your global core.hooksPath is already set to \"{status.CurrentHooksPath}\", so I left it alone.";
                     InstallButton.Content = "Install";
                     InstallButton.IsEnabled = false;
                     break;
                 default:
                     InstallStatusText.Text = "Not installed. Git won't ask which account to use.";
+                    _tray.SetStatus("Global hook: not installed");
                     InstallButton.Content = "Install";
                     InstallButton.IsEnabled = true;
                     break;
@@ -109,6 +151,7 @@ public partial class MainWindow : Window
         catch (InvalidOperationException ex)
         {
             InstallStatusText.Text = ex.Message;
+            _tray.SetStatus("Global hook: unknown");
             InstallButton.IsEnabled = false;
         }
     }
@@ -164,6 +207,7 @@ public partial class MainWindow : Window
         RefreshList();
     }
 }
+
 
 
 

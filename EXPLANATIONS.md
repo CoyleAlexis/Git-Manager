@@ -422,3 +422,54 @@ I looked at the icon at 16, 24, 32 and 48 px, enlarged, and checked it stays rea
 ### Notes
 - `assets/app.ico` is a binary file stored in the repo (about 30 KB), so the project builds without running the script first.
 - The final shape and colours are placeholders. If you want a different design, tell me what you have in mind, or replace `assets/app.ico` with your own `.ico` file. The project does not need any other change.
+
+## Step 9: System tray icon
+
+### What was added
+While Git Manager is running, it now has an icon in the notification area (the system tray, at the right of the taskbar). Closing the window with the X **hides it to the tray** instead of quitting, and starting the app a second time just brings the existing window back.
+
+### Files
+| File | What it does |
+|---|---|
+| `src/GitManager.App/TrayIcon.cs` | The tray icon and its right-click menu. It is a small class that wraps `NotifyIcon`. |
+| `src/GitManager.App/App.xaml.cs` | Makes the app single-instance (see below). |
+| `src/GitManager.App/MainWindow.xaml.cs` | Owns the tray icon, hides the window on X, brings it back, and keeps the tray text in step with the install status. |
+| `src/GitManager.App/GitManager.App.csproj` | Turns on Windows Forms (only for `NotifyIcon`) and stops its names from clashing with WPF's. |
+
+### How it behaves
+- **Left-click the tray icon:** opens the window.
+- **Right-click it:** a menu with **Open Git Manager** (in bold), a grey label showing **Global hook: installed / not installed**, and **Exit**.
+- **Hover over it:** the tooltip reads "Git Manager - Global hook: installed" (or "not installed").
+- **X button:** hides the window. The first time, a balloon says "Git Manager is still running. Click the tray icon to open it again. Right-click it and choose Exit to quit."
+- **Exit** (tray menu) is the only way that really quits the app.
+- **Windows shutting down or signing out** is never blocked by the hidden window: the app notices and lets go.
+- **Start the app again while it is running** (for example from File Explorer): the new copy asks the running one to show its window and quits right away.
+
+### Why it works this way
+- **WPF has no tray icon.** The usual no-download solution is the old Windows Forms `NotifyIcon`, which works fine inside a WPF app. Windows Forms and WPF both have a `MessageBox`, an `Application` and so on, so the project removes Forms from the automatic `using` list (`<Using Remove=...>`). Only `TrayIcon.cs` mentions it, by name (`WinForms.NotifyIcon`).
+- **Hiding is not closing.** The X button is intercepted in `OnClosing`: `e.Cancel = true; Hide();`. A hidden window is still open, so the app keeps running (WPF quits when the *last window closes*). Exit sets a flag, `_exiting`, so the next close is allowed.
+- **Single instance.** Without it, two launches would give two tray icons. The app takes a named lock (a `Mutex`). If it is already taken, the new copy sets a named signal (an `EventWaitHandle`) and exits. The running copy has a background thread waiting for that signal, and it calls `ShowFromTray()`. Both names include a short hash of the data folder, so a test run with its own data folder never meets your real app.
+- **The icon is the same `app.ico`,** loaded at the size the tray asks for (`SystemInformation.SmallIconSize`), so it stays sharp on a high-resolution screen.
+- **The tray is not needed for Git to work.** The hook is a separate program (step 4). With the app closed or the tray hidden, commits still ask which account to use. The tray is just a way to reach the window quickly.
+
+### How to test
+First **stop the app if Visual Studio has it running** (Shift+F5), because it locks the files that a rebuild has to replace. Then:
+```powershell
+dotnet build
+dotnet run --project src/GitManager.App
+```
+1. **Find the icon.** Windows 11 hides a new tray icon behind the `^` arrow at the right of the taskbar. Click the arrow and you should see the branch icon. To keep it always visible, go to Settings > Personalization > Taskbar > Other system tray icons and switch **Git Manager** on.
+2. Hover over it for the tooltip. Right-click it for the menu.
+3. Click **X** on the window. It disappears from the taskbar, and you should get the one-time balloon. Left-click the tray icon, and the window comes back.
+4. Start the app a second time (run the same command again, or double-click `GitManager.App.exe`). No second window or icon appears, and the first one comes to the front.
+5. Click **Install** and answer **No**: the tray label should still say "not installed". After a real Install, the label changes to "installed". (Install touches your global config, so only do this when you want to.)
+6. Right-click the icon and choose **Exit**. The icon disappears and the app is gone from Task Manager.
+
+### What I tested myself
+In a copy of the source in a scratch folder (Visual Studio had the project's output files locked, and I did not touch your running app), with a throwaway data folder: the app starts and the install status line still works. Clicking X leaves the app running with its window hidden. A second launch exits by itself in about a second, the first app's window comes back, and only one process is running. A third launch while the window is visible changes nothing. Hiding works a second time. Windows registered a tray icon for the app, with the tooltip "Git Manager". No processes were left behind. I also cleaned up the registry entry Windows made for my scratch copy.
+
+**Not tested by me:** how the icon and its menu look, the hover tooltip, the balloon, and the Exit item. The taskbar on this laptop is hidden or auto-hiding, so I couldn't see it or click it, and Windows 11's taskbar can't be driven by my test tools. That is what steps 1, 2, 3, 5 and 6 above are for. Please tell me if anything looks or acts wrong.
+
+### Known limits
+- The tray icon is only there while the app runs. It does not start with Windows yet. That would be a separate choice (a "start with Windows" setting).
+- If the app is killed (Task Manager, or a crash), Windows can leave a ghost icon until you hover over it. Exit removes it properly.
