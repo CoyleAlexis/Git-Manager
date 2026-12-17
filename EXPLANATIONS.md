@@ -248,3 +248,88 @@ I could not test a real shutdown and power-on myself, so step 2 above is for you
 ### Known limits
 - Signing out and back in also counts as a restart, because it is a new session.
 - There is no button in the app to make it forget yet. Deleting `session.json` works for now.
+
+## Step 6: Wiring the hook into Git
+
+### What was added
+Git now runs the hook by itself on `git commit`. In this step it is wired up **only inside a throwaway repo** (a `core.hooksPath` set for that one repo). Your global Git config is untouched. The global install is step 7.
+
+### Files
+| File | What it does |
+|---|---|
+| `hooks/hook.sh` | The one script Git runs. It calls our program for `pre-commit`, then passes every hook on to the repo's own copy. See "The hook script". |
+| `scripts/make-hooks.ps1` | Fills in the path to `GitManager.Hook.exe` and writes `hook.sh` into a folder under 21 hook names (`pre-commit`, `post-commit`, `pre-push`, ...). That folder is what `core.hooksPath` points at. |
+| `scripts/new-test-repo.ps1` | Builds a throwaway repo in your temp folder, wired to the hook, so you can try it by hand. |
+| `.gitattributes` | Forces LF line endings on `hooks/*`. Git on this laptop converts text files to CRLF, and Git's `sh` can't run a script with CRLF endings. |
+| `src/GitManager.Core/GitConfig.cs` | `FindRepoRoot` now returns right away if the folder has `.git` in it, instead of starting a git process. Git always starts hooks in the repo's top folder, so this is the usual case. |
+| `src/GitManager.Hook/Program.cs`, `GitManager.Hook.csproj` | Speed only: WPF is loaded only when the picker is really needed, and culture data isn't loaded. The behavior is unchanged. |
+
+### I checked your list against real Git first
+All tested in throwaway repos, with a **fake** global config (`GIT_CONFIG_GLOBAL` pointing at a temp file), so a true global `core.hooksPath` was tested without touching yours.
+
+| Claim | Result |
+|---|---|
+| Git reads the author before `pre-commit`, so changing config there is too late | **Confirmed.** A hook set `user.name` to "HookSet", and the commit was still made as the old identity. Git puts `GIT_AUTHOR_NAME/EMAIL` into the hook's environment before it runs, so the identity is already decided. That is why we block, set the identity, and ask you to retry. |
+| A global `core.hooksPath` makes Git ignore each repo's `.git/hooks` | **Confirmed**, for every hook, not only `pre-commit`: a repo's `commit-msg` stopped running too. |
+| A repo's own `core.hooksPath` overrides the global one | **Confirmed.** Such repos (for example ones that use Husky) bypass Git Manager. See "Known limits". |
+| Merges, rebases and cherry-picks behave differently | **Confirmed.** See the table below. |
+
+**Which Git commands run `pre-commit`?** Only the ones where *you* make a commit:
+
+| Command | Runs `pre-commit`? |
+|---|---|
+| `git commit`, `git commit --amend` | Yes |
+| `git merge` (clean, or the auto-commit) | No |
+| `git merge` with conflicts, then `git commit` to finish | Yes |
+| `git cherry-pick` (clean) | No |
+| `git cherry-pick` with conflicts, then `git commit` or `git cherry-pick --continue` | Yes |
+| `git rebase` (clean or with conflicts), `git rebase --continue` | No |
+| `git rebase -i` with `reword`, or `git commit` during a stopped rebase | Yes |
+| `git revert` | No |
+
+**What that means for the hook:** nothing needs special handling. Where `pre-commit` runs, you are making the commit yourself, so the identity matters. I first planned to skip the hook during merges and rebases, but that would let the wrong identity through exactly when you finish a merge. Instead I tested that **blocking is safe** in every case above. After the hook stops a merge, cherry-pick or rebase step, the merge/cherry-pick/rebase is still in progress and your resolved files are kept. Running the same command again finishes it with the right identity. For `rebase -i` with `reword`, the rebase stops and `git rebase --continue` finishes it.
+
+Two details: a **cherry-pick keeps the original author** and only the *committer* becomes the chosen account. `--amend` also keeps the original author, so picking an account and amending doesn't change the author unless you use `git commit --amend --reset-author`.
+
+### The hook script (`hooks/hook.sh`)
+Git runs it with its own `sh`. The same file is installed under 21 hook names, and `$0` says which one is running:
+1. **For `pre-commit` only**, it runs `GitManager.Hook.exe`. If that exits with anything but 0, the script stops with the same code, so Git stops the commit.
+2. **For every hook name**, it then passes the call to the repo's own hook (`.git/hooks/<name>`) if one exists, with the same arguments and the same standard input (`pre-push` needs its stdin). Without this step, a global `core.hooksPath` would silently switch off things like **Git LFS** (it uses `pre-push`, `post-checkout`, `post-commit` and `post-merge`).
+3. **It never calls itself.** To find the repo's hooks it uses `.git/hooks` (or `git rev-parse --git-common-dir` for worktrees). It must **not** use `git rev-parse --git-path hooks`, because that follows `core.hooksPath` and would point back at our own folder.
+4. **It fails open.** If the program is missing (moved or uninstalled), the script prints a warning and lets the commit go through. A global hook that blocked every commit on the machine would be the worst way for this to fail.
+
+Left out on purpose: `reference-transaction`, `post-index-change` and `fsmonitor-watchman`. They fire on almost every Git command and each stub costs time, while almost nobody keeps those hooks in `.git/hooks`.
+
+### How to test by hand (throwaway repo, your global config untouched)
+```powershell
+dotnet build
+.\scripts\new-test-repo.ps1
+cd $env:TEMP\gm-try-repo
+git add .
+git commit -m first          # the picker appears. Pick an account. The commit stops with "Run your commit again".
+git commit -m first          # goes through, with no window. It also prints "[the repo's OWN pre-commit hook ran]".
+git log -1 --format='%an <%ae>'     # the account you picked
+```
+Then try:
+1. Change a file and commit again: no window, because it is the same project in the same session.
+2. Run `.\scripts\new-test-repo.ps1` again for a second repo and commit there: it asks. Go back to the first repo: it asks again (only one project is remembered).
+3. `git commit --no-verify` skips the picker, as with any pre-commit hook.
+4. **From VS Code** (or another Git program): open the throwaway repo, stage the file and commit. Check that the picker comes to the front and that no console window flashes. I could not test this one, because it needs a person at the screen.
+5. Check the global config: `git config --global core.hooksPath` should print nothing.
+
+### What I tested myself
+In throwaway repos, through real `git commit`, with a fake global config that really had `core.hooksPath` set, and the picker clicked by UI Automation. All passed:
+- **Basic flow:** the first commit asks and stops, with no commit made and our message visible. The retry goes through, and the commit is by the chosen account (author and committer). Amend in the same project is silent. Committing from a subfolder works.
+- **Forwarding:** the repo's own `pre-commit`, `commit-msg` and `post-commit` run, `post-checkout` gets its 3 arguments, `pre-push` gets 2 arguments plus its stdin, and a failing repo `pre-commit` still blocks the commit.
+- **Other spots:** `--no-verify` skips the picker. A repo with its own `core.hooksPath` bypasses us, and theirs runs. A git worktree asks, and forwards to the main repo's hooks. With the program missing, the commit goes through with a warning. Cancel with no default stops the commit and changes nothing.
+- **Merge, cherry-pick and rebase through the real hook:** finishing a conflicted merge asks, stops, keeps the merge in progress, and the retry completes it with 2 parents and the chosen identity. `cherry-pick --continue` asks, and the retry completes it with the original author kept. `rebase --continue` never asks.
+- **Your real global Git config was identical before and after, and `core.hooksPath` is still unset.**
+
+**Speed:** with the hook, a commit takes about 0.27 s more than with `--no-verify`. That number includes the other hook stubs and the repo's own hooks. Before I optimized it was about 0.63 s. Step 7 can shrink it further when we publish a proper build.
+
+### Known limits
+- **A gap, and it's narrow.** Clean merges, rebases, cherry-picks and reverts never run `pre-commit`. In a repo you have **never** been asked about, if your first action is one of those, it uses your global identity (the school email). It is narrow for two reasons: after your first pick the identity is saved in that repo's `.git/config`, and rebase and cherry-pick keep the original author (only the committer changes). **Option for you:** Git also has a `pre-merge-commit` hook that runs on a clean `git merge`. I tested it: if our hook stops that merge, Git leaves the merge in progress, and `git commit` finishes it with the right identity. Adding it is a one-line change in `hook.sh`. I did **not** add it. Tell me if you want it.
+- **Repos with their own `core.hooksPath`** (Husky and similar) are never asked, because Git ignores the global path there. Git Manager can't change that without touching your projects.
+- **`git commit --no-verify`** skips the picker.
+- **Only commits made from this machine's Git.** A different Git client that doesn't run hooks won't ask.
+- Messages from the hook show only in a terminal. In a GUI client they appear wherever that client shows hook output.

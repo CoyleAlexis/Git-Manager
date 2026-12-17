@@ -19,6 +19,11 @@ public static class GitConfig
     /// </summary>
     public static string? FindRepoRoot(string directory)
     {
+        // Fast path: a folder that holds ".git" (a folder, or a file for worktrees) IS a repo root.
+        // Git always starts hooks there, so this saves starting a git process on every commit.
+        string dotGit = Path.Combine(directory, ".git");
+        if (Directory.Exists(dotGit) || File.Exists(dotGit)) return Path.GetFullPath(directory);
+
         var result = RunGit(directory, "rev-parse", "--show-toplevel");
         return result.ExitCode == 0 ? Path.GetFullPath(result.Output) : null;
     }
@@ -87,3 +92,4 @@ public static class GitConfig
         }
     }
 }
+

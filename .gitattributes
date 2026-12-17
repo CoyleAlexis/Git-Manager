@@ -1,0 +1,3 @@
+# Hook scripts are run by Git's own "sh", which breaks on Windows line endings (CRLF).
+# Keep them LF even though Git on this machine converts other files to CRLF.
+hooks/* text eol=lf

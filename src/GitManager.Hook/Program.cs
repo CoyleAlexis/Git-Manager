@@ -39,8 +39,7 @@ public static class Program
             return 0;
         }
 
-        var picker = new PickerWindow(repo, store.Accounts, settings.GetDefault(store));
-        Account? chosen = picker.ShowDialog() == true ? picker.Chosen : null;
+        Account? chosen = Ask(repo, store, settings);
 
         if (chosen == null)
         {
@@ -60,5 +59,13 @@ public static class Program
         Console.Error.WriteLine("Git Manager: commit stopped on purpose. Run your commit again.");
         return 1;
     }
-}
 
+    // Kept in its own method on purpose: .NET loads WPF (slow) only when this method is first used,
+    // so the common "already answered" path never pays for it.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Account? Ask(string repo, AccountStore store, AppSettings settings)
+    {
+        var picker = new PickerWindow(repo, store.Accounts, settings.GetDefault(store));
+        return picker.ShowDialog() == true ? picker.Chosen : null;
+    }
+}
