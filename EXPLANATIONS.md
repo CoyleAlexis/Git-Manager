@@ -90,3 +90,47 @@ dotnet run --project src/GitManager.App
 6. Open `%LOCALAPPDATA%\GitManager\accounts.json` in a text editor to see the saved data.
 
 I already tested the store itself (add, update, remove, saving and reloading, validation, a broken file) in a throwaway program. I also checked that the window opens. I haven't clicked through the window myself, so that part is yours.
+
+## Step 3: Git config wrapper
+
+### What was added
+A small class that reads and sets a repo's Git identity by running the real `git` program. Nothing in the app uses it yet. Steps 4 and 6 will.
+
+### Files
+| File | What it does |
+|---|---|
+| `src/GitManager.Core/GitConfig.cs` | Four things: `FindRepoRoot`, `GetLocalIdentity`, `GetEffectiveIdentity`, `SetLocalIdentity`. It also defines `GitIdentity`, a record holding a name and an email (either can be `null` when not set). |
+
+### What each method does
+- **`FindRepoRoot(folder)`**: runs `git rev-parse --show-toplevel`. Given any folder inside a repo, it returns the repo's top folder. It returns `null` if the folder isn't in a repo. The hook will use this so that committing from a subfolder still finds the right repo.
+- **`GetLocalIdentity(repo)`**: runs `git config --local --get user.name` (and the same for email). It reads only the repo's own `.git/config`. This answers "has this repo been given an identity?"
+- **`GetEffectiveIdentity(repo)`**: the same without `--local`. Git looks through local, then global, then system, and gives what a commit would really use. Right now that is your global `CoyleAlexis / 2492129@cegepmontpetit.ca`.
+- **`SetLocalIdentity(repo, name, email)`**: runs `git config --local user.name ...` and the same for email. **It is local only**, written to that repo's `.git/config`. The word `--local` is in every write, so global settings can't be changed by accident.
+
+### Why it works this way
+- **Running `git` itself** instead of editing `.git/config` ourselves: Git already handles the file format, quoting and the rules of where settings come from. We don't have to copy any of that.
+- **`ArgumentList`** instead of building one command string: .NET handles spaces and quotes for us, so a name like `José O'Neil "JO"` or a repo path with spaces can't break the command.
+- **Exit codes:** `git config --get` returns 1 when the key just isn't set. That means "no value", not an error, so we return `null`. Any other failure throws an error with git's message.
+- **If git isn't installed**, you get one clear message ("Is Git installed and on the PATH?") instead of a raw Windows error.
+- It reads the output of both streams before waiting for git to finish. Otherwise git could freeze when its output buffer fills up.
+
+### How to test
+I tested it in a throwaway repo in your temp folder (`gm-test3\throwaway repo`, a name with a space on purpose), using a throwaway console program that was deleted afterwards. All checks passed:
+- A folder that isn't a repo returns `null`.
+- The repo root is found from a subfolder.
+- A fresh repo has no local identity, and its effective identity falls back to your global one.
+- After `SetLocalIdentity` with `José O'Neil "JO"` and `jose@school.ca`, reading it back returns the same values (accents and quotes included), and the effective identity is now the local one.
+- **Your global Git config was identical before and after.**
+
+To try it yourself in a throwaway repo:
+```powershell
+mkdir $env:TEMP\try; cd $env:TEMP\try; git init
+git config --local user.name            # prints nothing: not set locally
+git config user.name                    # prints your global name
+```
+Step 4 gives you a window to do this by hand. There is no screen for step 3.
+
+One thing you may notice: if you print `.git/config` with PowerShell's `Get-Content`, `José` can look like `JosÃ©`. That is only the console reading UTF-8 text as ANSI. The read-back through Git was correct.
+
+### Known limit
+`--local` in a Git *worktree* writes to the repo's shared config, so all worktrees of one repo share the identity. That is fine for us.
