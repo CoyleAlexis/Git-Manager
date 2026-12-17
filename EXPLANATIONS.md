@@ -385,3 +385,40 @@ dotnet run --project src/GitManager.App
 ### Notes
 - `scripts/make-hooks.ps1` still exists for step 6's by-hand test. It keeps its own copy of the 21 hook names, with a comment in both places saying to keep them in sync.
 - The installed hook program is the **Debug** build, and it needs the .NET runtime that is already on your laptop. Release builds, a self-contained publish, and starting faster come under distribution, which you said to decide later.
+
+## Step 8: App icon
+
+### What was added
+Git Manager now has its own icon: a white git-branch symbol (two nodes on a line, one branching off) on a green-to-blue rounded square. It shows on the app's `.exe` file, in the title bar and taskbar of the app window, and on the picker window that appears when you commit. The system tray icon is left for later, as you said.
+
+### Files
+| File | What it does |
+|---|---|
+| `assets/app.ico` | The icon file. It holds 7 sizes (16, 24, 32, 48, 64, 128, 256 px), because Windows picks the size that fits where it is shown: small in a title bar, bigger in the taskbar and File Explorer. |
+| `scripts/make-icon.ps1` | Draws the icon in code and writes `assets/app.ico`. The icon is not a mystery binary: to change a colour or shape, edit the script and run `.\scripts\make-icon.ps1`. Add `-Preview some.png` to also save a 256 px preview. |
+| `src/GitManager.App/GitManager.App.csproj` | `ApplicationIcon` sets the icon of the `.exe` file. A `Resource` line embeds the same file in the program so a window can use it. |
+| `src/GitManager.Hook/GitManager.Hook.csproj` | The same two lines for the hook program. |
+| `src/GitManager.App/MainWindow.xaml` and `src/GitManager.Hook/PickerWindow.xaml` | `Icon="app.ico"` on the window. |
+
+### Why two settings?
+They are two different things. `ApplicationIcon` is stored inside the `.exe` and is what File Explorer and the taskbar show for the file. A window's title-bar icon is set separately, from a file embedded in the program. Without the second one, the window would show a blank default icon even though the `.exe` has the right one.
+
+### How the icon file is built (for the curious)
+An `.ico` is a small header followed by one image per size. The 256 px image is stored as a PNG, but the smaller ones are stored as plain bitmaps. My first version stored all of them as PNG, and the small sizes came out as noise when I checked them. Windows only reliably supports PNG for the 256 px entry, so the script now writes the small ones in the older bitmap format. The script draws everything on a 256 x 256 canvas and scales it down for each size.
+
+### How to test
+```powershell
+dotnet build
+dotnet run --project src/GitManager.App
+```
+1. The window's title bar shows the branch icon, and so does its taskbar button.
+2. In File Explorer, open `src\GitManager.App\bin\Debug\net10.0-windows\` and look at `GitManager.App.exe` and `GitManager.Hook.exe`. Both show the icon. (Explorer sometimes caches old icons; switching to Large icons view or pressing F5 refreshes it.)
+3. Run the hook in a repo (for example with `.\scripts\new-test-repo.ps1`, as in step 6). The picker window has the same icon.
+4. Optional: change a colour in `scripts\make-icon.ps1`, run it, rebuild, and see the change.
+
+### What I tested myself
+I looked at the icon at 16, 24, 32 and 48 px, enlarged, and checked it stays readable (the first attempt failed that check, see above). I built the solution, launched the app and the picker, and took screenshots of both windows. The icon is visible in both title bars. I also asked Windows for each window's small and large icon, and both exist for both windows. I extracted the icon from the built `.exe` files too, and it is the branch symbol. I haven't looked at the taskbar button or File Explorer's view myself, so that is for you to check.
+
+### Notes
+- `assets/app.ico` is a binary file stored in the repo (about 30 KB), so the project builds without running the script first.
+- The final shape and colours are placeholders. If you want a different design, tell me what you have in mind, or replace `assets/app.ico` with your own `.ico` file. The project does not need any other change.

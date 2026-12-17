@@ -1,6 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <!-- Also embedded as a resource, so the window can show it in its title bar. -->
+    <Resource Include="..\..\assets\app.ico" Link="app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\GitManager.Core\GitManager.Core.csproj" />
     <!-- Build the hook program too. ReferenceOutputAssembly=false: we only want it built, not linked in. -->
     <ProjectReference Include="..\GitManager.Hook\GitManager.Hook.csproj" ReferenceOutputAssembly="false" />
@@ -12,6 +17,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- The icon of the .exe file itself (what you see in File Explorer and the taskbar). -->
+    <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <!-- After building, put a copy of the hook program in a "hook" folder next to the app.
@@ -26,4 +33,5 @@
   </Target>
 
 </Project>
+
 

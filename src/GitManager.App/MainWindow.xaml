@@ -1,7 +1,7 @@
 ﻿<Window x:Class="GitManager.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Git Manager" Height="520" Width="560" MinHeight="460" MinWidth="480">
+        Title="Git Manager" Icon="app.ico" Height="520" Width="560" MinHeight="460" MinWidth="480">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     </Window.Resources>
@@ -56,5 +56,6 @@
         </Border>
     </Grid>
 </Window>
+
 
 

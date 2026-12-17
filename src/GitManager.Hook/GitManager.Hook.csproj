@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <Resource Include="..\..\assets\app.ico" Link="app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\GitManager.Core\GitManager.Core.csproj" />
   </ItemGroup>
 
@@ -11,9 +15,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
+    <!-- The icon of the .exe file itself (what you see in File Explorer and the taskbar). -->
+    <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
     <!-- Starts faster: this program doesn't need culture-specific text handling. -->
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
 </Project>
+
 
