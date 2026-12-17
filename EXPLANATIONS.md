@@ -54,3 +54,39 @@ dotnet run --project src/GitManager.App      # opens a window titled "Git Manage
 ```
 
 Expected: the build says `0 Warning(s)`, `0 Error(s)`. The window opens and closes normally.
+
+## Step 2: Accounts (add, edit, remove)
+
+### What was added
+A window where you manage your Git accounts. Each account is just a name and an email. The list is saved in a JSON file and is still there next time you open the app.
+
+### Files
+| File | What it does |
+|---|---|
+| `src/GitManager.Core/Account.cs` | The shape of one account: `Id`, `Name`, `Email`. It is a C# `record`, a short way to declare a class that mostly holds data and can't be changed after creation (editing an account makes a new one with the same `Id`). The `Id` is how we find the right account after you change its name or email. |
+| `src/GitManager.Core/AccountStore.cs` | Loads and saves the list. Methods: `Add`, `Update`, `Remove`. Every change is written to disk immediately. |
+| `src/GitManager.App/MainWindow.xaml` | The layout: a list on top, a Name box, an Email box, and the buttons Add, Update, Remove, Clear. |
+| `src/GitManager.App/MainWindow.xaml.cs` | The code behind the window: what happens when you click each button. |
+| `src/GitManager.Core/AppInfo.cs` | Deleted (it was only a placeholder). |
+
+### How it works
+- **Where the data lives:** `%LOCALAPPDATA%\GitManager\accounts.json` (that is `C:\Users\Alexis\AppData\Local\GitManager\`). It is in the user profile, not in the repo, so your emails never get committed.
+- **Why it lives in Core and not in the window:** the hook (step 4) must read the same list, and it can't use the WPF window's code.
+- **Validation:** the name can't be empty and the email must contain `@`. Spaces around the text are trimmed. An error shows in a message box.
+- **Broken file:** if `accounts.json` can't be parsed, the store refuses to start and says so. It does not quietly start empty, because the next save would overwrite your data.
+- **The window:** `AccountStore` is created once. After every change `RefreshList()` redraws the list. Picking an item in the list fills the form. Update and Remove are only enabled when something is selected. Remove asks to confirm.
+- The path is a constructor parameter (`new AccountStore(path)`), so tests can use a temporary file instead of your real data.
+
+### How to test
+```powershell
+dotnet build
+dotnet run --project src/GitManager.App
+```
+1. Type a Name and an Email, click **Add**. It appears in the list.
+2. Click it in the list. The form fills in. Change the email and click **Update**.
+3. Try Add with an empty name, or an email with no `@`. You should get a warning, and nothing is added.
+4. Select an account and click **Remove**, then confirm.
+5. Close the app and reopen it. The accounts are still there.
+6. Open `%LOCALAPPDATA%\GitManager\accounts.json` in a text editor to see the saved data.
+
+I already tested the store itself (add, update, remove, saving and reloading, validation, a broken file) in a throwaway program. I also checked that the window opens. I haven't clicked through the window myself, so that part is yours.
