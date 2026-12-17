@@ -5,13 +5,15 @@ namespace GitManager.Hook;
 public static class Program
 {
     // Exit code 0 = let the commit continue. Anything else = stop the commit.
+    // The hook script passes the name of the Git hook that called us: "pre-commit" (the default)
+    // or "pre-merge-commit". It only changes the wording of our messages.
     // WPF windows need an STA thread, hence the attribute.
     [STAThread]
-    public static int Main()
+    public static int Main(string[] args)
     {
         try
         {
-            return Run();
+            return Run(isMerge: args.Length > 0 && args[0] == "pre-merge-commit");
         }
         catch (Exception ex)
         {
@@ -21,7 +23,7 @@ public static class Program
         }
     }
 
-    private static int Run()
+    private static int Run(bool isMerge)
     {
         string? repo = GitConfig.FindRepoRoot(Environment.CurrentDirectory);
         if (repo == null) return 0; // not in a repo, nothing to do
@@ -47,7 +49,8 @@ public static class Program
             chosen = settings.GetDefault(store);
             if (chosen == null)
             {
-                Console.Error.WriteLine("Git Manager: picker cancelled and no default account is set, so nothing was changed. Commit stopped.");
+                Console.Error.WriteLine("Git Manager: picker cancelled and no default account is set, so nothing was changed. " +
+                    (isMerge ? "Merge stopped." : "Commit stopped."));
                 return 1;
             }
             Console.Error.WriteLine("Git Manager: picker cancelled, using the default account.");
@@ -56,7 +59,16 @@ public static class Program
         GitConfig.SetLocalIdentity(repo, chosen.Name, chosen.Email);
         memory.Remember(repo);
         Console.Error.WriteLine($"Git Manager: this repo will now commit as {chosen.Name} <{chosen.Email}>.");
-        Console.Error.WriteLine("Git Manager: commit stopped on purpose. Run your commit again.");
+        if (isMerge)
+        {
+            // Git leaves the merge in progress when this hook fails, so it is finished with "git commit", not another "git merge".
+            Console.Error.WriteLine("Git Manager: merge stopped on purpose, before the merge commit was made.");
+            Console.Error.WriteLine("Git Manager: run \"git commit\" to finish the merge.");
+        }
+        else
+        {
+            Console.Error.WriteLine("Git Manager: commit stopped on purpose. Run your commit again.");
+        }
         return 1;
     }
 
@@ -69,3 +81,4 @@ public static class Program
         return picker.ShowDialog() == true ? picker.Chosen : null;
     }
 }
+

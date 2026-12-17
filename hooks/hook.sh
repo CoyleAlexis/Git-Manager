@@ -11,10 +11,12 @@
 GIT_MANAGER_EXE="__GIT_MANAGER_EXE__"
 name=${0##*/}   # the file name; a shell built-in, so no extra process is started
 
-# 1. Only pre-commit asks which account to use.
-if [ "$name" = "pre-commit" ]; then
+# 1. Only these two hooks ask which account to use:
+#    pre-commit        runs when you make a commit yourself (git commit, finishing a conflicted merge, ...)
+#    pre-merge-commit  runs when "git merge" or "git pull" is about to make a merge commit on its own
+if [ "$name" = "pre-commit" ] || [ "$name" = "pre-merge-commit" ]; then
     if [ -f "$GIT_MANAGER_EXE" ]; then
-        "$GIT_MANAGER_EXE"
+        "$GIT_MANAGER_EXE" "$name"
         status=$?
         # Anything but 0 means "stop the commit". The program already printed why.
         if [ "$status" -ne 0 ]; then

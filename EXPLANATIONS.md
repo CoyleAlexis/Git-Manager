@@ -1,4 +1,4 @@
-# Git Manager: Explanations
+﻿# Git Manager: Explanations
 
 This file explains every step of the build in plain language: what was added, which files changed, what each part does and why, and how to test it.
 
@@ -14,9 +14,9 @@ This file explains every step of the build in plain language: what was added, wh
 
 ```
 GitManager.sln
-├─ src/GitManager.Core   class library: logic shared by the other two
-├─ src/GitManager.App    WPF app: where you manage your accounts
-└─ src/GitManager.Hook   small console exe: what Git runs when you commit
+â”œâ”€ src/GitManager.Core   class library: logic shared by the other two
+â”œâ”€ src/GitManager.App    WPF app: where you manage your accounts
+â””â”€ src/GitManager.Hook   small console exe: what Git runs when you commit
 ```
 
 Why three projects? Git starts a hook as a short-lived process on every commit. It should be small and fast, so it is a separate program from the main app. Both programs need the same logic (reading accounts, setting git config), so that logic lives once in Core and both reference it.
@@ -109,7 +109,7 @@ A small class that reads and sets a repo's Git identity by running the real `git
 
 ### Why it works this way
 - **Running `git` itself** instead of editing `.git/config` ourselves: Git already handles the file format, quoting and the rules of where settings come from. We don't have to copy any of that.
-- **`ArgumentList`** instead of building one command string: .NET handles spaces and quotes for us, so a name like `José O'Neil "JO"` or a repo path with spaces can't break the command.
+- **`ArgumentList`** instead of building one command string: .NET handles spaces and quotes for us, so a name like `JosÃ© O'Neil "JO"` or a repo path with spaces can't break the command.
 - **Exit codes:** `git config --get` returns 1 when the key just isn't set. That means "no value", not an error, so we return `null`. Any other failure throws an error with git's message.
 - **If git isn't installed**, you get one clear message ("Is Git installed and on the PATH?") instead of a raw Windows error.
 - It reads the output of both streams before waiting for git to finish. Otherwise git could freeze when its output buffer fills up.
@@ -119,7 +119,7 @@ I tested it in a throwaway repo in your temp folder (`gm-test3\throwaway repo`, 
 - A folder that isn't a repo returns `null`.
 - The repo root is found from a subfolder.
 - A fresh repo has no local identity, and its effective identity falls back to your global one.
-- After `SetLocalIdentity` with `José O'Neil "JO"` and `jose@school.ca`, reading it back returns the same values (accents and quotes included), and the effective identity is now the local one.
+- After `SetLocalIdentity` with `JosÃ© O'Neil "JO"` and `jose@school.ca`, reading it back returns the same values (accents and quotes included), and the effective identity is now the local one.
 - **Your global Git config was identical before and after.**
 
 To try it yourself in a throwaway repo:
@@ -130,7 +130,7 @@ git config user.name                    # prints your global name
 ```
 Step 4 gives you a window to do this by hand. There is no screen for step 3.
 
-One thing you may notice: if you print `.git/config` with PowerShell's `Get-Content`, `José` can look like `JosÃ©`. That is only the console reading UTF-8 text as ANSI. The read-back through Git was correct.
+One thing you may notice: if you print `.git/config` with PowerShell's `Get-Content`, `JosÃ©` can look like `JosÃƒÂ©`. That is only the console reading UTF-8 text as ANSI. The read-back through Git was correct.
 
 ### Known limit
 `--local` in a Git *worktree* writes to the repo's shared config, so all worktrees of one repo share the identity. That is fine for us.
@@ -328,7 +328,7 @@ In throwaway repos, through real `git commit`, with a fake global config that re
 **Speed:** with the hook, a commit takes about 0.27 s more than with `--no-verify`. That number includes the other hook stubs and the repo's own hooks. Before I optimized it was about 0.63 s. Step 7 can shrink it further when we publish a proper build.
 
 ### Known limits
-- **A gap, and it's narrow.** Clean merges, rebases, cherry-picks and reverts never run `pre-commit`. In a repo you have **never** been asked about, if your first action is one of those, it uses your global identity (the school email). It is narrow for two reasons: after your first pick the identity is saved in that repo's `.git/config`, and rebase and cherry-pick keep the original author (only the committer changes). **Option for you:** Git also has a `pre-merge-commit` hook that runs on a clean `git merge`. I tested it: if our hook stops that merge, Git leaves the merge in progress, and `git commit` finishes it with the right identity. Adding it is a one-line change in `hook.sh`. I did **not** add it. Tell me if you want it.
+- **A gap, and it's narrow. (The merge part of it was closed in step 11, below.)** Clean merges, rebases, cherry-picks and reverts never run `pre-commit`. In a repo you have **never** been asked about, if your first action is one of those, it uses your global identity (the school email). It is narrow for two reasons: after your first pick the identity is saved in that repo's `.git/config`, and rebase and cherry-pick keep the original author (only the committer changes). **Option for you:** Git also has a `pre-merge-commit` hook that runs on a clean `git merge`. I tested it: if our hook stops that merge, Git leaves the merge in progress, and `git commit` finishes it with the right identity. Adding it is a one-line change in `hook.sh`. I did **not** add it. Tell me if you want it.
 - **Repos with their own `core.hooksPath`** (Husky and similar) are never asked, because Git ignores the global path there. Git Manager can't change that without touching your projects.
 - **`git commit --no-verify`** skips the picker.
 - **Only commits made from this machine's Git.** A different Git client that doesn't run hooks won't ask.
@@ -516,3 +516,59 @@ With a throwaway data folder, a throwaway repo and the real hook program, the pi
 
 ### Not done
 - There is no Forget item in the tray menu. It would be a small addition if you want one.
+
+
+## Step 11: Asking on clean merges and pulls (`pre-merge-commit`)
+
+### What was added
+`git merge` and `git pull` now ask which account to use when they are about to make a **merge commit by themselves**. This closes the gap I described in step 6: a clean merge never ran `pre-commit`, so in a repo you had never been asked about, it used your global identity.
+
+### Files
+| File | What it does |
+|---|---|
+| `hooks/hook.sh` | Now runs our program for `pre-merge-commit` as well as `pre-commit`, and tells it which hook is running. This is one condition and one extra argument. The 21 hook files already included a `pre-merge-commit` name from step 6. |
+| `src/GitManager.Hook/Program.cs` | Reads that hook name. It changes only the wording of the messages. |
+
+### How it behaves
+1. You run `git merge feature` (or `git pull`) in a project that is not remembered. The picker appears.
+2. You pick an account. The program saves it in the repo and **stops the merge on purpose**, printing: *merge stopped on purpose, before the merge commit was made. Run "git commit" to finish the merge.*
+3. You run **`git commit`** (not `git merge` again). It goes through silently, because the project is now remembered, and the merge commit is made with the right identity.
+
+Step 2 matters: when the hook stops a merge, Git leaves the merge **in progress** (it doesn't undo it), exactly like a merge with conflicts. So the next command is `git commit`. I tested that the merge stays in progress and that `git commit` completes it as a proper merge commit with two parents. I also changed the message for this case, because "run your commit again" would have sent you to the wrong command.
+
+If you'd rather undo it, `git merge --abort` puts everything back (tested).
+
+### What does not ask (and why that's fine)
+- **Fast-forward merges** (and pulls that fast-forward) make no commit at all, so there is no identity to get wrong.
+- **Rebases, cherry-picks and reverts** still never run a hook that we use when they succeed cleanly. A rebase or cherry-pick keeps the original author, so only the committer is affected. A clean `git revert` in a project that was never asked still uses your global identity. This is the only gap left, and `git revert` is rare. I have not looked for a way to close it (it would need a different hook than the two we use). Tell me if you want me to.
+- **Merges in a project you already answered for** stay silent, as for commits.
+
+### How to test (throwaway repo)
+```powershell
+dotnet build
+.\scripts\new-test-repo.ps1
+cd $env:TEMP\gm-try-repo
+git add .; git commit --no-verify -m base      # the base commit, skipping the picker
+git checkout -b feature
+echo b > b.txt; git add .; git commit --no-verify -m f
+git checkout main
+echo c > c.txt; git add .; git commit --no-verify -m m
+git merge --no-ff feature -m "merge feature"   # the picker appears. Pick an account. The merge stops.
+git status                                     # "All conflicts fixed but you are still merging."
+git commit -m "merge feature"                  # finishes silently
+git log -1 --format='%an <%ae>  parents: %p'   # your account, and two parents
+```
+(Use `master` instead of `main` if `git checkout main` fails.) Also try `git merge --abort` in place of the last `git commit` to see that it cleanly undoes the merge.
+
+### What I tested myself
+Through real `git merge`, `git pull` and `git commit`, with a fake global config that really had `core.hooksPath` set, the real hook program and the picker clicked automatically. All passed, and your real `.gitconfig` was byte-identical afterwards:
+- A clean merge in a never-asked repo asks, stops with the merge in progress and no merge commit, and prints the "git commit" message. `git commit` then finishes it silently with two parents and the chosen identity.
+- A second merge in the same project is silent.
+- A fast-forward merge in a never-asked repo is silent.
+- A `git pull` that needs a merge commit asks and is finished with `git commit` (against a local bare remote).
+- Cancelling the picker with no default stops the merge and changes nothing, and `git merge --abort` restores everything. Cancelling with a default applies the default, and `git commit` finishes the merge as that account.
+- Normal commits behave as before (picker, stop, retry), and the whole step 6 test suite (29 checks) still passes.
+
+### Updating an installed hook
+The installed copy of the scripts (step 7) is a snapshot. **Your real Git config doesn't have the hook installed right now**, so there is nothing to update. When you install it, you get this version. After a later change to the scripts, click **Uninstall** and then **Install** in the app to refresh them.
+
