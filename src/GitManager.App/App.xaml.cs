@@ -38,6 +38,14 @@ public partial class App : Application
             }
         }) { IsBackground = true }.Start();
 
-        base.OnStartup(e); // this is what opens MainWindow (StartupUri in App.xaml)
+        base.OnStartup(e);
+
+        // Started by Windows at sign-in ("--tray"): go straight to the tray icon, without a window popping up.
+        // Started any other way: show the window as usual.
+        bool trayOnly = e.Args.Contains("--tray");
+        var window = new GitManager.App.MainWindow();
+        MainWindow = window;
+        if (!trayOnly) window.Show();
     }
 }
+

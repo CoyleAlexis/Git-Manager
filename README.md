@@ -1,4 +1,4 @@
-# Git Manager
+﻿# Git Manager
 
 A small Windows app that stops you from committing with the wrong Git name or email.
 
@@ -16,7 +16,7 @@ It works in **every** repo through one global Git hook, so there is nothing to a
 - **It remembers one project** per sign-in session. Fast Startup is handled: a shutdown and power-on counts as a new session, sleep and hibernate don't.
 - **Your repos' own hooks keep working** (for example Git LFS). A global `core.hooksPath` normally hides them, so each script passes the call on.
 - **It never traps you.** If the hook program is missing or crashes, the commit goes through.
-- **The tray icon** gives quick access to the window. It is not needed for the hook to work.
+- **The tray icon** gives quick access to the window. It is not needed for the hook to work. An optional "Start with Windows" setting (off by default) starts the app hidden in the tray when you sign in.
 
 ## What it does not do
 
@@ -63,3 +63,4 @@ hooks/hook.sh         the script installed under every Git hook name
 scripts/              publish, test-repo and icon scripts
 EXPLANATIONS.md       a step-by-step walkthrough of how and why everything was built
 ```
+
