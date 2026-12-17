@@ -26,6 +26,10 @@ public static class Program
         string? repo = GitConfig.FindRepoRoot(Environment.CurrentDirectory);
         if (repo == null) return 0; // not in a repo, nothing to do
 
+        // Already asked about this project in this sign-in session? Then stay out of the way.
+        var memory = new SessionMemory();
+        if (memory.IsRemembered(repo)) return 0;
+
         var store = new AccountStore();
         var settings = new AppSettings();
 
@@ -51,8 +55,10 @@ public static class Program
         }
 
         GitConfig.SetLocalIdentity(repo, chosen.Name, chosen.Email);
+        memory.Remember(repo);
         Console.Error.WriteLine($"Git Manager: this repo will now commit as {chosen.Name} <{chosen.Email}>.");
         Console.Error.WriteLine("Git Manager: commit stopped on purpose. Run your commit again.");
         return 1;
     }
 }
+

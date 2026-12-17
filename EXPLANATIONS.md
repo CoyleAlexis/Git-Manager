@@ -195,3 +195,56 @@ I ran the hook against a throwaway repo, with a throwaway data folder holding tw
 - It asks every time it runs. Remembering your choice for a project until restart is step 5.
 - It does not skip merges, rebases or cherry-picks yet. That comes in step 6.
 - The picker only shows accounts. It does not show the identity the repo has now. We can add that if you want it.
+
+## Step 5: Session memory (don't ask twice) and the restart check
+
+### What was added
+The hook now remembers the last project you answered for. While you stay in that project, and until you restart or shut down your laptop, it stays quiet and the commit goes through. Working on a different project, or restarting, makes it ask again.
+
+### Files
+| File | What it does |
+|---|---|
+| `src/GitManager.Core/LogonSession.cs` | Asks Windows when the current sign-in session started. |
+| `src/GitManager.Core/SessionMemory.cs` | Saves and checks `session.json`: which repo was last answered, and in which sign-in session. |
+| `src/GitManager.Hook/Program.cs` | Checks the memory first (skips the picker if remembered) and saves to it after you answer. |
+
+### Why not just use the boot time? (the Fast Startup problem)
+I checked this laptop instead of trusting the idea, and the boot time is useless here:
+- Windows reports the last boot as **Nov 21**, weeks ago, even though you have shut down and powered on since. With Fast Startup, "Shut down" saves the kernel to disk and reloads it, so the boot time and the uptime counter never reset. The event log shows a fast-startup boot on Dec 14 that the boot time knows nothing about.
+- What Fast Startup does *not* keep is your **sign-in session**. It signs you out and signs you in again. On Dec 14 your session start time (1:15:37 PM) and `explorer.exe`'s start time both moved, matching that fast-startup boot.
+- **Sleep and hibernate keep the session.** The log shows a hibernate resume today at 10:02 AM that did not start a new session, and I count that as not a restart.
+
+So the memory uses the **sign-in session start time**. A full restart, a shutdown followed by power-on (Fast Startup or not) and a sign-out all give a new session, so it asks again. Sleep, hibernate and locking the screen keep the same session, so it doesn't.
+
+### How it works
+- `LogonSession.GetStartTimeUtc()` calls a Windows function (`WTSQuerySessionInformation` from `wtsapi32.dll`) that returns a block of information about your session, including when you logged on. In C# we call it with `DllImport`, which lets managed code call Windows functions. The `WtsInfo` struct must match the Windows layout field by field. I checked it on this ARM64 laptop: it returned `2026-12-14 13:15:37`, the same as Windows' own record.
+- `session.json` holds two things: the repo path and that session start time (as a number). It is in the same data folder as your accounts.
+- The hook asks "is this repo remembered?" only if **both** match. A match means exit 0, with no window and no changes.
+- After you pick (or cancel and the default is used), the hook saves the memory **before** it stops the commit. That is why your retried commit goes straight through.
+- **Only one project is remembered.** Work in project B, then go back to A, and it asks again. This matches your wording ("until I work on a different project").
+- Paths are compared without case, and a trailing `\` is ignored, so `C:\Repo` and `c:\repo\` are the same project.
+- **If Windows can't tell us the session start**, or `session.json` is damaged, it asks. Asking too much is safer than guessing wrong.
+
+### How to test
+Use a throwaway repo and the hook, as in step 4:
+```powershell
+mkdir $env:TEMP\hooktry2; cd $env:TEMP\hooktry2; git init
+$hook = "C:\Users\Alexis\Desktop\Git-Manager\src\GitManager.Hook\bin\Debug\net10.0-windows\GitManager.Hook.exe"
+& $hook; echo "exit: $LASTEXITCODE"     # window appears: pick an account (exit 1)
+& $hook; echo "exit: $LASTEXITCODE"     # silent this time: exit 0
+```
+Then:
+1. In a second throwaway repo, run the hook. It asks. Go back to the first repo. It asks again, since only one project is remembered.
+2. **The real restart test:** run the hook once in a repo and pick an account. Then use **Shut down** (not Restart, so Fast Startup is the case being tested), power on, open a terminal in the same repo and run the hook. It should ask again.
+3. To see what is stored: `Get-Content $env:LOCALAPPDATA\GitManager\session.json`. To make it forget at any moment, delete that file.
+
+**Note for your step 4 tests:** after you pick once, running the hook again in the same repo does nothing, because that is the feature. Delete `session.json` to try the picker again.
+
+### What I tested myself
+In a throwaway repo, with a throwaway data folder, all passed: the same repo in the same session is remembered (exit 0, no window); a different repo asks; going back to the first repo asks again; a session start time changed in the file (a simulated restart) asks again; and the same path in upper case with a trailing slash is still remembered. The earlier step 4 cases still pass. **Your global Git config was identical before and after, and your real `session.json` was never touched.**
+
+I could not test a real shutdown and power-on myself, so step 2 above is for you. That is the one case I can only simulate.
+
+### Known limits
+- Signing out and back in also counts as a restart, because it is a new session.
+- There is no button in the app to make it forget yet. Deleting `session.json` works for now.
