@@ -10,6 +10,7 @@ public partial class MainWindow : Window
 {
     private readonly AccountStore _store;
     private readonly AppSettings _settings = new();
+    private readonly SessionMemory _memory = new();
     private readonly TrayIcon _tray;
     private bool _exiting; // false = closing the window only hides it; true = really quit
 
@@ -37,6 +38,9 @@ public partial class MainWindow : Window
         }
         RefreshList();
         RefreshInstallStatus();
+        RefreshMemoryStatus();
+        // Commits happen while this window is open, so look again whenever it comes to the front.
+        Activated += (_, _) => RefreshMemoryStatus();
     }
 
     /// <summary>Brings the window back from the tray (or to the front if it is already showing).</summary>
@@ -156,6 +160,37 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Shows which project the hook is staying quiet about, if any.</summary>
+    private void RefreshMemoryStatus()
+    {
+        string? repo = _memory.GetRemembered();
+        if (repo != null)
+        {
+            MemoryStatusText.Text = $"{repo}\nGit won't ask about it again until you restart or commit in another project.";
+            MemoryStatusText.ToolTip = repo;
+        }
+        else
+        {
+            MemoryStatusText.Text = "Nothing. The next commit in any project will ask which account to use.";
+            MemoryStatusText.ToolTip = null;
+        }
+        ForgetButton.IsEnabled = repo != null;
+    }
+
+    // Not destructive (the worst case is being asked once more), so no confirmation.
+    private void ForgetButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _memory.Forget();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(ex.Message, "Git Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        RefreshMemoryStatus();
+    }
+
     private void InstallButton_Click(object sender, RoutedEventArgs e)
     {
         bool installing = _installer.GetStatus().State != InstallState.Installed;
@@ -207,6 +242,7 @@ public partial class MainWindow : Window
         RefreshList();
     }
 }
+
 
 
 

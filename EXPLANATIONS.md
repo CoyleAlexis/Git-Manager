@@ -473,3 +473,46 @@ In a copy of the source in a scratch folder (Visual Studio had the project's out
 ### Known limits
 - The tray icon is only there while the app runs. It does not start with Windows yet. That would be a separate choice (a "start with Windows" setting).
 - If the app is killed (Task Manager, or a crash), Windows can leave a ghost icon until you hover over it. Exit removes it properly.
+
+## Step 10: The "Forget" button
+
+### What was added
+A **Remembered project** panel at the bottom of the app window. It shows which project the hook is currently staying quiet about, and a **Forget** button that makes it ask again, even in that same project. Before, the only way to do that was to delete `session.json` by hand.
+
+### Files
+| File | What it does |
+|---|---|
+| `src/GitManager.Core/SessionMemory.cs` | New `GetRemembered()` (which project is remembered right now, or nothing) and `Forget()` (deletes `session.json`). `IsRemembered()` now uses `GetRemembered()`, so there is one place that decides what "remembered" means. Its behavior is unchanged. |
+| `src/GitManager.App/MainWindow.xaml` and `.xaml.cs` | The new panel, the Forget button, and the code that keeps the panel up to date. |
+
+### How it works
+- The panel reads the same `session.json` the hook writes. It shows the project's folder, or "Nothing. The next commit in any project will ask which account to use."
+- **A project remembered before your last restart counts as nothing.** `GetRemembered()` also checks the sign-in session (step 5), so the panel never claims the hook is quiet when it would actually ask.
+- **It refreshes by itself.** Commits happen while this window is open, so the panel looks again whenever the window comes to the front (the `Activated` event), as well as at start-up and after you click Forget.
+- **Forget only clears the "stay quiet" memory.** The identity already saved in that repo's `.git/config` stays. On the next commit the picker opens with your default account preselected, and whatever you choose replaces the saved identity.
+- **No confirmation box.** Forget is harmless: the worst case is being asked once more.
+- The Forget button is disabled when there is nothing to forget.
+
+### How to test
+Stop the app in Visual Studio first if it is running (Shift+F5), then:
+```powershell
+dotnet build
+dotnet run --project src/GitManager.App
+```
+1. Use a throwaway repo (`.\scripts\new-test-repo.ps1`, then `cd $env:TEMP\gm-try-repo`) and commit so the picker appears. Pick an account and run the commit again so it goes through. (The first commit is stopped on purpose.)
+2. Look at the app. The **Remembered project** panel names that repo. If the window was behind, click it to bring it to the front and it updates.
+3. Change a file and commit again: no picker, because the project is remembered.
+4. Click **Forget**. The panel says nothing is remembered and the button greys out.
+5. Commit again in the same repo: the picker appears.
+
+### What I tested myself
+With a throwaway data folder, a throwaway repo and the real hook program, the picker clicked automatically:
+- The first hook run asks and the second is silent, and the app's panel names the repo (with a screenshot, the layout looks right).
+- Clicking Forget updates the panel, disables the button and deletes `session.json`. The identity saved in the repo is untouched.
+- The same project asks again, and the new choice is saved.
+- With the app already open, the panel updated by itself when the window got focus after the hook ran.
+- Clicking Forget again makes the hook ask again.
+- A `session.json` from an older sign-in session (a simulated restart) shows as "Nothing" with the button disabled.
+
+### Not done
+- There is no Forget item in the tray menu. It would be a small addition if you want one.

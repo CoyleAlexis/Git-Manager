@@ -8,7 +8,7 @@ namespace GitManager.Core;
 ///   - you are still in the same project as last time, and
 ///   - you have not restarted/shut down since (same sign-in session).
 /// It only holds ONE project: working in project B and going back to A asks again.
-/// To make it forget manually, delete session.json in the data folder.
+/// Forget() (the "Forget" button in the app) makes it ask again right away.
 /// </summary>
 public class SessionMemory
 {
@@ -24,19 +24,34 @@ public class SessionMemory
     /// <summary>True if we already asked about this repo in this sign-in session.</summary>
     public bool IsRemembered(string repoRoot)
     {
+        string? remembered = GetRemembered();
+        return remembered != null && SameRepo(remembered, repoRoot);
+    }
+
+    /// <summary>
+    /// The project we are currently staying quiet about, or null if there is none.
+    /// A project saved in an earlier sign-in session (before your last restart) counts as none.
+    /// </summary>
+    public string? GetRemembered()
+    {
         long? now = CurrentSession();
-        if (now == null || !File.Exists(_path)) return false; // unknown session: safer to ask
+        if (now == null || !File.Exists(_path)) return null; // unknown session: safer to ask
         try
         {
             var saved = JsonSerializer.Deserialize<Data>(File.ReadAllText(_path));
-            return saved != null && saved.SessionStart == now && SameRepo(saved.Repo, repoRoot);
+            return saved != null && saved.SessionStart == now ? saved.Repo : null;
         }
         catch (JsonException)
         {
-            return false; // broken file: just ask again
+            return null; // broken file: just ask again
         }
     }
 
+    /// <summary>
+    /// Makes the hook ask again, even in the project you just answered for.
+    /// It only forgets the "stay quiet" memory. The identity already saved in the repo is left as it is.
+    /// </summary>
+    public void Forget() => File.Delete(_path); // does nothing if the file isn't there
     /// <summary>Records that we just asked about this repo, in the current sign-in session.</summary>
     public void Remember(string repoRoot)
     {
@@ -58,3 +73,5 @@ public class SessionMemory
     // The shape of the JSON file. SessionStart is a Windows FILETIME number.
     private record Data(string Repo, long SessionStart);
 }
+
+
