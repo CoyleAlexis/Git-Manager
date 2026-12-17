@@ -1,5 +1,5 @@
 #!/bin/sh
-# Git Manager hook dispatcher. See EXPLANATIONS.md, step 6.
+# Git Manager hook dispatcher: one script installed under every Git hook name.
 #
 # This one script is installed under many Git hook names (pre-commit, post-commit, pre-push, ...).
 # $0 tells us which hook Git is running right now.
