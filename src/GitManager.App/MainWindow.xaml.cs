@@ -8,6 +8,10 @@ namespace GitManager.App;
 public partial class MainWindow : Window
 {
     private readonly AccountStore _store;
+    private readonly AppSettings _settings = new();
+
+    /// <summary>One line of the list: the account, plus whether it is the default one.</summary>
+    private record AccountRow(Account Account, bool IsDefault);
 
     public MainWindow()
     {
@@ -25,13 +29,15 @@ public partial class MainWindow : Window
         RefreshList();
     }
 
-    private Account? Selected => AccountList.SelectedItem as Account;
+    private Account? Selected => (AccountList.SelectedItem as AccountRow)?.Account;
 
     /// <summary>Reloads the list from the store and updates which buttons are usable.</summary>
     private void RefreshList()
     {
         AccountList.ItemsSource = null;
-        AccountList.ItemsSource = _store.Accounts;
+        AccountList.ItemsSource = _store.Accounts
+            .Select(a => new AccountRow(a, a.Id == _settings.DefaultAccountId))
+            .ToList();
         UpdateButtons();
     }
 
@@ -39,6 +45,7 @@ public partial class MainWindow : Window
     {
         UpdateButton.IsEnabled = Selected != null;
         RemoveButton.IsEnabled = Selected != null;
+        DefaultButton.IsEnabled = Selected != null;
     }
 
     // Picking an account in the list fills the form so you can edit it.
@@ -67,6 +74,9 @@ public partial class MainWindow : Window
             Run(() => { _store.Remove(account.Id); ClearForm(); });
     }
 
+    private void DefaultButton_Click(object sender, RoutedEventArgs e) =>
+        Run(() => _settings.SetDefault(Selected!.Id));
+
     private void ClearButton_Click(object sender, RoutedEventArgs e) => ClearForm();
 
     private void ClearForm()
@@ -90,4 +100,5 @@ public partial class MainWindow : Window
         RefreshList();
     }
 }
+
 

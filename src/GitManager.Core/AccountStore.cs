@@ -12,10 +12,8 @@ public class AccountStore
     private readonly string _path;
     private readonly List<Account> _accounts;
 
-    /// <summary>Default location: %LOCALAPPDATA%\GitManager\accounts.json</summary>
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "GitManager", "accounts.json");
+    /// <summary>Default location: accounts.json inside the Git Manager data folder.</summary>
+    public static string DefaultPath => Path.Combine(AppPaths.DataDir, "accounts.json");
 
     public AccountStore(string? path = null)
     {
@@ -81,3 +79,4 @@ public class AccountStore
         return email;
     }
 }
+

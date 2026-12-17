@@ -5,10 +5,12 @@
   </ItemGroup>
 
   <PropertyGroup>
+    <!-- Exe (not WinExe) so Git can show our messages in its terminal. UseWPF lets us show the picker window. -->
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
 
 </Project>

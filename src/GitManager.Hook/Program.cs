@@ -1,1 +1,58 @@
-﻿Console.WriteLine("Git Manager hook: skeleton only, does nothing yet.");
+﻿using GitManager.Core;
+
+namespace GitManager.Hook;
+
+public static class Program
+{
+    // Exit code 0 = let the commit continue. Anything else = stop the commit.
+    // WPF windows need an STA thread, hence the attribute.
+    [STAThread]
+    public static int Main()
+    {
+        try
+        {
+            return Run();
+        }
+        catch (Exception ex)
+        {
+            // If Git Manager itself breaks, don't trap you: let the commit go through.
+            Console.Error.WriteLine($"Git Manager: something went wrong, not blocking the commit. ({ex.Message})");
+            return 0;
+        }
+    }
+
+    private static int Run()
+    {
+        string? repo = GitConfig.FindRepoRoot(Environment.CurrentDirectory);
+        if (repo == null) return 0; // not in a repo, nothing to do
+
+        var store = new AccountStore();
+        var settings = new AppSettings();
+
+        if (store.Accounts.Count == 0)
+        {
+            Console.Error.WriteLine("Git Manager: no accounts yet. Open the Git Manager app and add some. Not blocking the commit.");
+            return 0;
+        }
+
+        var picker = new PickerWindow(repo, store.Accounts, settings.GetDefault(store));
+        Account? chosen = picker.ShowDialog() == true ? picker.Chosen : null;
+
+        if (chosen == null)
+        {
+            // Cancelled: fall back to the default account.
+            chosen = settings.GetDefault(store);
+            if (chosen == null)
+            {
+                Console.Error.WriteLine("Git Manager: picker cancelled and no default account is set, so nothing was changed. Commit stopped.");
+                return 1;
+            }
+            Console.Error.WriteLine("Git Manager: picker cancelled, using the default account.");
+        }
+
+        GitConfig.SetLocalIdentity(repo, chosen.Name, chosen.Email);
+        Console.Error.WriteLine($"Git Manager: this repo will now commit as {chosen.Name} <{chosen.Email}>.");
+        Console.Error.WriteLine("Git Manager: commit stopped on purpose. Run your commit again.");
+        return 1;
+    }
+}

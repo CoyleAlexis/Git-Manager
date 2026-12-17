@@ -134,3 +134,64 @@ One thing you may notice: if you print `.git/config` with PowerShell's `Get-Cont
 
 ### Known limit
 `--local` in a Git *worktree* writes to the repo's shared config, so all worktrees of one repo share the identity. That is fine for us.
+
+## Step 4: The hook program and the picker window
+
+### What was added
+The real hook program. When run inside a repo, it opens a window asking which account to use, writes that account's name and email into the repo's own config, then stops with a message asking you to run the commit again. **It is not connected to Git yet.** In this step you run it by hand. Step 6 makes Git run it on every commit.
+
+The app also got a **Set as default** button. The default account is what gets used if you close the picker without choosing, as you asked.
+
+### Files
+| File | What it does |
+|---|---|
+| `src/GitManager.Hook/Program.cs` | The hook's logic, in `Run()`. See "What the hook does" below. |
+| `src/GitManager.Hook/PickerWindow.xaml` | The layout of the picker: title, the repo path, the account list, and the buttons "Use this account" and "Cancel". |
+| `src/GitManager.Hook/PickerWindow.xaml.cs` | The picker's code. It takes the repo path and the accounts, and exposes `Chosen`, which is the account you picked or `null` if you cancelled. |
+| `src/GitManager.Hook/GitManager.Hook.csproj` | Now `net10.0-windows` with `UseWPF`, so it can show a window. It stays a console app (`Exe`) so Git can display its messages. |
+| `src/GitManager.Core/AppPaths.cs` | One place that says where our data folder is. |
+| `src/GitManager.Core/AppSettings.cs` | Saves the default account's Id in `settings.json` (same folder as `accounts.json`). |
+| `src/GitManager.Core/AccountStore.cs` | Now takes its default path from `AppPaths`. Nothing else changed. |
+| `src/GitManager.App/MainWindow.xaml` and `.xaml.cs` | New "Set as default" button, and a green "(default)" label next to that account. |
+
+### What the hook does
+1. Finds the repo root from the current folder. If it isn't in a repo, it exits with code 0 (the commit is allowed).
+2. Loads your accounts. If there are none, it prints a hint and exits 0 (never block when we can't help).
+3. Shows the picker, with your default account preselected.
+4. If you choose an account, it calls `SetLocalIdentity` (step 3), then exits with code **1**. In a Git hook, a non-zero exit stops the commit. That is the "block, ask and retry" decision.
+5. If you cancel (the Cancel button, Esc, or closing the window), it uses the default account instead and does the same. If no default account is set, it changes nothing and stops the commit with a message.
+6. If Git Manager itself crashes, it prints the error and exits 0 so a bug in our tool can't trap you.
+
+### Why it works this way
+- **`[STAThread]` on `Main`:** WPF windows only work on a "single-threaded apartment" thread. Without the attribute, the window crashes on startup.
+- **`ShowDialog()` with no `Application` object:** the picker is the only window and it blocks until you answer, which is all we need. It's simpler than the full app machinery.
+- **`Topmost` and `Activate()`:** the window appears from a background process, so we ask Windows to put it in front of the terminal.
+- **Messages go to `Console.Error`:** Git shows a hook's output to you either way. Errors belong on the error channel.
+- **`GITMANAGER_DATA_DIR`:** if this environment variable is set, the data folder is that folder instead of `%LOCALAPPDATA%\GitManager`. It exists so tests can use fake accounts without touching yours.
+
+### How to test (by hand, throwaway repo)
+First open the app, add at least two accounts, select one and click **Set as default**:
+```powershell
+dotnet build
+dotnet run --project src/GitManager.App
+```
+Then make a throwaway repo and run the hook inside it:
+```powershell
+mkdir $env:TEMP\hooktry; cd $env:TEMP\hooktry; git init
+& "C:\Users\Alexis\Desktop\Git-Manager\src\GitManager.Hook\bin\Debug\net10.0-windows\GitManager.Hook.exe"
+echo "exit code: $LASTEXITCODE"
+git config --local user.email      # shows the account you picked
+```
+Try these cases:
+1. **Pick an account**, then "Use this account" (or double-click it). Expect the "commit stopped on purpose" message, exit code 1, and the local email set.
+2. **Cancel** (press Esc). Expect the default account to be set and exit code 1.
+3. **Run it in a folder that isn't a repo** (for example your Desktop). Expect no window and exit code 0.
+4. Run `git config --global --list` before and after. Nothing should change.
+
+### What I tested myself
+I ran the hook against a throwaway repo, with a throwaway data folder holding two fake accounts, and clicked the picker automatically with UI Automation. All of these passed: no accounts (exit 0), not in a repo (exit 0, no window), picking an account (identity set, exit 1), cancelling with no default (nothing changed, exit 1), cancelling with a default (default applied, exit 1), and picking again to switch accounts. **Your global Git config was identical before and after.** I also checked that the app still opens. I have not looked at the picker window visually, so how it looks is for you to judge.
+
+### Known limits (on purpose, for later steps)
+- It asks every time it runs. Remembering your choice for a project until restart is step 5.
+- It does not skip merges, rebases or cherry-picks yet. That comes in step 6.
+- The picker only shows accounts. It does not show the identity the repo has now. We can add that if you want it.
